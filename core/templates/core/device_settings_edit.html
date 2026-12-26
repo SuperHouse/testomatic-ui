@@ -11,6 +11,43 @@
 {% block content %}
     <div class="row">
         <div class="col-12 col-md-8 col-lg-6">
+            <div class="card mb-3" id="fitted-test-module">
+                <div class="card-header">Fitted Test Module</div>
+                <div class="card-body">
+                    <p class="text-body-secondary">
+                        The Test Module fitted to this tester. The Test Runner sets the VDD of each
+                        IOMOD from its Test Module Type in Register. If no Test Module is selected,
+                        every IOMOD uses 3.3 V.
+                    </p>
+
+                    {% if fitted_test_module %}
+                        <p>
+                            IOMOD VDD:
+                            {% if fitted_test_module.iomod_vdd %}
+                                {{ fitted_test_module.iomod_vdd_display }}. Other positions 3.3 V.
+                            {% else %}
+                                none set in Register, so every IOMOD uses 3.3 V.
+                            {% endif %}
+                        </p>
+                    {% endif %}
+
+                    <form method="post" action="{% url 'fitted_test_module_save' %}" class="d-flex gap-2 mb-3">
+                        {% csrf_token %}
+                        {{ fitted_form.fitted_test_module }}
+                        <button type="submit" class="btn btn-primary text-nowrap">Save</button>
+                    </form>
+
+                    <form method="post" action="{% url 'test_module_list_refresh' %}" class="d-flex align-items-center gap-2">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-outline-secondary btn-sm">
+                            <i class="cil-reload me-1"></i>
+                            Update List from Register
+                        </button>
+                        <span class="text-body-secondary small">{{ test_module_count }} Test Module{{ test_module_count|pluralize }} stored</span>
+                    </form>
+                </div>
+            </div>
+
             <form method="post">
                 {% csrf_token %}
 

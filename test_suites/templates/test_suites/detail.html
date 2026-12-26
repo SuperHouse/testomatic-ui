@@ -38,6 +38,23 @@
         </form>
     </div>
 
+    {% with fitted=device_settings.fitted_test_module %}
+        {% if fitted %}
+            <p class="mb-3" id="fitted-test-module">
+                <i class="cil-puzzle me-1"></i>
+                Test Module: <strong>{{ fitted }}</strong>.
+                IOMOD VDD:
+                {% if fitted.iomod_vdd %}{{ fitted.iomod_vdd_display }}, other positions 3.3 V.{% else %}3.3 V on every position.{% endif %}
+                <a href="{% url 'device_settings_edit' %}#fitted-test-module">Change</a>
+            </p>
+        {% else %}
+            <div class="alert alert-warning py-2 mb-3" id="fitted-test-module">
+                No Test Module selected: IOMOD VDD 3.3 V assumed.
+                <a href="{% url 'device_settings_edit' %}#fitted-test-module">Select the fitted Test Module</a>
+            </div>
+        {% endif %}
+    {% endwith %}
+
     {% if run_error %}
         <div class="card mb-3 border-danger">
             <div class="card-body">

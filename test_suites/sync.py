@@ -1,14 +1,26 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 SuperHouse Automation Pty Ltd <info@superhouse.tv>
-"""Refreshes the local Design/TestSuite cache from Register. Shared by the sync_test_suites
+"""Refreshes the local Design/TestSuite/TestModule cache from Register. Shared by the sync_test_suites
 management command (cron-able) and the "Update Now" view - one code path for both."""
+import logging
 import mimetypes
 
 from django.core.files.base import ContentFile
 from django.utils import timezone
 
-from core.register_client import fetch_design_asset, fetch_test_suite, list_design_assets, list_designs, list_test_suites
-from .models import Design, TestSuite
+from core.register_client import (
+    RegisterAPIError,
+    fetch_design_asset,
+    fetch_test_module,
+    fetch_test_suite,
+    list_design_assets,
+    list_designs,
+    list_test_modules,
+    list_test_suites,
+)
+from .models import Design, TestModule, TestSuite
+
+logger = logging.getLogger(__name__)
 
 
 def sync_test_suites():
@@ -56,6 +68,43 @@ def sync_test_suites():
             fetch_test_suite_package(latest)
         if not design.thumbnail:
             fetch_design_thumbnail(design)
+
+    # testomatic-ui#22: the issue asks for the Test Module copy to be refreshed with the Test
+    # Suites. A failure here must not stop the Test Suite refresh, which has already been done,
+    # e.g. a Register version without the test-modules/ endpoint.
+    try:
+        sync_test_modules()
+    except RegisterAPIError as exc:
+        logger.warning('Could not refresh the Test Modules from Register: %s', exc.message)
+
+
+def _test_module_fields(data):
+    module_type = data['module_type']
+    return {
+        'notes': data.get('notes') or '',
+        'module_type_name': module_type['name'],
+        'module_type_version': module_type.get('version') or '',
+        'iomod_vdd': {iomod['position']: iomod['vdd'] for iomod in module_type.get('iomods', [])},
+    }
+
+
+def sync_test_modules():
+    """Upserts every Test Module in Register into the local copy (testomatic-ui#22) and returns
+    how many there are. Never deletes a row: a module that Register no longer lists stays, so
+    the selection of the fitted module never disappears under the operator. Raises
+    RegisterAPIError."""
+    data = list_test_modules()
+    for module in data:
+        TestModule.objects.update_or_create(register_id=module['id'], defaults=_test_module_fields(module))
+    return len(data)
+
+
+def refresh_test_module(test_module):
+    """Gets one Test Module again from Register and updates its local copy, e.g. when the
+    operator selects it as the fitted module. Raises RegisterAPIError; the old copy stays."""
+    for field, value in _test_module_fields(fetch_test_module(test_module.register_id)).items():
+        setattr(test_module, field, value)
+    test_module.save()
 
 
 def fetch_test_suite_package(test_suite):

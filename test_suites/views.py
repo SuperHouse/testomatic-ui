@@ -176,6 +176,7 @@ class RunResult:
     error: str | None
     report: object | None = None  # testomatic.runner.RunReport - untyped here to avoid importing
     manual_checks: list = dataclasses.field(default_factory=list)  # testomatic.suite.ManualCheck
+    test_module: object | None = None  # test_suites.models.TestModule fitted for this run, if any
 
 
 def _run_test_suite(test_suite):
@@ -190,33 +191,56 @@ def _run_test_suite(test_suite):
 
     Passes this device's own DeviceSettings (core.models) firmware-upload tool paths through to
     TestRunner, so an UPLOAD_FIRMWARE_* step's executor (testomatic-runner's steps/firmware.py)
-    uses this device's configured tool locations instead of assuming each is on $PATH.
+    uses this device's configured tool locations instead of assuming each is on $PATH. Also
+    passes the fitted Test Module's IOMOD VDD values (testomatic-ui#22) as iomod_vdd.
     """
     try:
         from testomatic.runner import TestRunner, format_report
         from testomatic.suite import load_suite
-        from testomatic_io import Chassis, TestModule
+        from testomatic_io import Chassis
+        from testomatic_io import TestModule as HardwareTestModule
     except ImportError as exc:
         return RunResult(None, None, f'Test Runner hardware support is not available on this device: {exc}')
 
     device_settings = DeviceSettings.get_solo()
+    # testomatic-ui#22: the IOMOD VDD values of the fitted Test Module, from the local copy, so a
+    # run never needs Register. None (no module selected, or none set): every driver default.
+    fitted_test_module = device_settings.fitted_test_module
+    iomod_vdd = dict(fitted_test_module.iomod_vdd) if fitted_test_module and fitted_test_module.iomod_vdd else None
 
     try:
         suite = load_suite(test_suite.package_file.path)
         chassis = Chassis()
         chassis.init()
-        test_module = TestModule()
+        test_module = HardwareTestModule()
         test_module.init()
         report = TestRunner(
             chassis, test_module,
             avrdude_path=device_settings.avrdude_path or None,
             openocd_path=device_settings.openocd_path or None,
             stm32cubeprogrammer_path=device_settings.stm32cubeprogrammer_path or None,
+            iomod_vdd=iomod_vdd,
         ).run(suite)
     except Exception as exc:  # a parse/hardware-init failure must not crash the whole page
         return RunResult(None, None, f'Test run failed: {exc}')
 
-    return RunResult(format_report(report, suite.manual_checks), report.passed, None, report, suite.manual_checks)
+    return RunResult(
+        format_report(report, suite.manual_checks), report.passed, None, report, suite.manual_checks,
+        fitted_test_module,
+    )
+
+
+def _test_module_record(test_module):
+    """The fitted Test Module as stored in TestRun.report, so the record stays correct if the
+    local copy changes later. None when no Test Module was selected."""
+    if test_module is None:
+        return None
+    return {
+        'register_id': test_module.register_id,
+        'module_type_name': test_module.module_type_name,
+        'module_type_version': test_module.module_type_version,
+        'iomod_vdd': test_module.iomod_vdd,
+    }
 
 
 def _save_test_run(test_suite, serial_number, user, run_result, started_dt):
@@ -235,6 +259,10 @@ def _save_test_run(test_suite, serial_number, user, run_result, started_dt):
             'outcomes': [dataclasses.asdict(outcome) for outcome in report.outcomes],
             'aborted': report.aborted,
             'manual_checks': [dataclasses.asdict(check) for check in run_result.manual_checks],
+            # testomatic-ui#22: what the IOMODs were set to, and which Test Module that came from.
+            'iomod_vdd': report.iomod_vdd,
+            'warnings': report.warnings,
+            'test_module': _test_module_record(run_result.test_module),
         },
     )
 

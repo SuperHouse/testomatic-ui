@@ -2,7 +2,7 @@
 # Copyright (C) 2026 SuperHouse Automation Pty Ltd <info@superhouse.tv>
 """Client for the Register API endpoints this project consumes (Register's API.md): the Test
 Suite Package endpoints (staff-only on Register's side), the Design list endpoint, the Design
-Asset endpoints, and the operator-credential-verification endpoint. Requires REGISTER_API_URL /
+Asset endpoints, the Test Module endpoints, and the operator-credential-verification endpoint. Requires REGISTER_API_URL /
 REGISTER_API_KEY to be configured (see .env.template)."""
 import requests
 from django.conf import settings
@@ -105,6 +105,19 @@ def fetch_design_asset(asset_id):
     file extension when saving."""
     response = _get(f'design-assets/{asset_id}/download/')
     return response.content, response.headers.get('Content-Type')
+
+
+def list_test_modules():
+    """Returns every physical Test Module in Register (testomatic-ui#22), as a list of dicts
+    (id, notes, module_type{id, name, version, iomods[{position, vdd}]}). Accepts a staff key or
+    a Tester key on Register's side. `iomods` lists only the positions that have a VDD set."""
+    return _get('test-modules/').json()
+
+
+def fetch_test_module(module_id):
+    """Returns one Test Module by its Register id, in the same shape as list_test_modules()
+    (register#174)."""
+    return _get(f'test-modules/{module_id}/').json()
 
 
 def verify_operator(email, password):

@@ -2,7 +2,7 @@
 # Copyright (C) 2026 SuperHouse Automation Pty Ltd <info@superhouse.tv>
 from django.contrib import admin
 
-from .models import Design, TestRun, TestSuite
+from .models import Design, TestModule, TestRun, TestSuite
 
 
 @admin.register(Design)
@@ -15,6 +15,11 @@ class DesignAdmin(admin.ModelAdmin):
 class TestSuiteAdmin(admin.ModelAdmin):
     list_display = ('design', 'version', 'status', 'register_created_dt', 'package_fetched_dt')
     list_filter = ('status',)
+
+
+@admin.register(TestModule)
+class TestModuleAdmin(admin.ModelAdmin):
+    list_display = ('register_id', 'module_type_name', 'module_type_version', 'notes', 'iomod_vdd', 'synced_dt')
 
 
 @admin.register(TestRun)

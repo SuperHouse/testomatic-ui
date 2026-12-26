@@ -74,6 +74,12 @@ class DeviceSettings(models.Model):
       shared by every device's deployment regardless of where it's physically installed, so a
       device shipped somewhere else wouldn't be able to show its own local time without this.
 
+    - `fitted_test_module` (testomatic-ui#22): the Test Module fitted to this tester, from the
+      local copy of Register's Test Modules (test_suites.models.TestModule). The operator selects
+      it, because the Test Module EEPROM has no data format yet. Its IOMOD VDD values go to
+      TestRunner(iomod_vdd=...). Not on DeviceSettingsForm: it has its own form and save view,
+      which also refreshes the module's copy from Register.
+
     Deliberately does NOT hold anything for the serial port / debug-probe fields
     (UPLOAD_FIRMWARE_AVRDUDE's port, UPLOAD_FIRMWARE_OPENOCD's adapter_serial, etc.) - those stay
     entirely suite-side (set in Register, delivered in the Test Suite Package's own config) for
@@ -108,6 +114,11 @@ class DeviceSettings(models.Model):
         max_length=63, default='Australia/Melbourne',
         help_text="This device's local timezone, used to print the Test Docket's test-execution "
                    "date/time in local time rather than UTC.",
+    )
+    fitted_test_module = models.ForeignKey(
+        'test_suites.TestModule', null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+        help_text="The Test Module fitted to this tester. Its IOMOD VDD values go to the Test "
+                   "Runner. None selected: every IOMOD uses 3.3 V.",
     )
 
     class Meta:

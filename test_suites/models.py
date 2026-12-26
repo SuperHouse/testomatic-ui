@@ -32,6 +32,41 @@ class Design(models.Model):
         return f'{self.sku} {self.name}'.strip()
 
 
+class TestModule(models.Model):
+    """Local cache of a Register Test Module (testing/models.py TestModule) and the IOMOD VDD
+    values of its type (testomatic-ui#22, register#174). The operator selects the fitted one as
+    core.models.DeviceSettings.fitted_test_module, and test_suites.views._run_test_suite() gives
+    its iomod_vdd to TestRunner. A run reads only this copy, so it works when Register cannot be
+    reached. Refreshed by test_suites.sync: the whole list with every Test Suite refresh, and the
+    selected module again when the operator selects it.
+
+    iomod_vdd maps an IOMOD position to its VDD in volts, e.g. {"B": 5.0}. A position that is
+    not there has no value in Register, and the driver uses its safe default (3.3V)."""
+    __test__ = False  # not a test class, despite the Test* name
+
+    register_id = models.PositiveIntegerField(unique=True)
+    notes = models.TextField(blank=True)
+    module_type_name = models.CharField(max_length=255)
+    module_type_version = models.CharField(max_length=100, blank=True)
+    iomod_vdd = models.JSONField(default=dict, blank=True)
+    synced_dt = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['register_id']
+
+    def __str__(self):
+        label = f'#{self.register_id} {self.module_type_name}'
+        if self.module_type_version:
+            label += f' v{self.module_type_version}'
+        if self.notes:
+            label += f' ({self.notes})'
+        return label
+
+    def iomod_vdd_display(self):
+        """The set positions as text, e.g. "B: 5 V, F: 3.3 V". Empty when none are set."""
+        return ', '.join(f'{position}: {vdd:g} V' for position, vdd in sorted(self.iomod_vdd.items()))
+
+
 def test_suite_package_upload_path(instance, filename):
     return f'test_suite_packages/{instance.design.sku}/{instance.register_id}.zip'
 

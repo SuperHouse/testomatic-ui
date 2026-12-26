@@ -2,7 +2,18 @@
 # Copyright (C) 2026 SuperHouse Automation Pty Ltd <info@superhouse.tv>
 from django import forms
 
+from test_suites.models import TestModule
+
 from .models import DeviceSettings, timezone_choices
+
+
+class FittedTestModuleForm(forms.Form):
+    """Selects the Test Module fitted to this tester (testomatic-ui#22) from the local copy of
+    Register's Test Modules. Blank means none selected."""
+    fitted_test_module = forms.ModelChoiceField(
+        queryset=TestModule.objects.all(), required=False, empty_label='None selected',
+        widget=forms.Select(attrs={'class': 'form-select'}),
+    )
 
 
 class DeviceSettingsForm(forms.ModelForm):
