@@ -27,6 +27,7 @@ STEP_TYPE_LABELS = {
     'BEEP': 'Beep',
     'READ_RAIL_VOLTAGE': 'Read Rail Voltage',
     'READ_RAIL_CURRENT': 'Read Rail Current',
+    'READ_SENSED_VOLTAGE': 'Read Sensed Voltage',
     'CONTROL_POWER_RAIL': 'Control Power Rail',
     'PYTHON': 'Python',
     'IOMOD_ANALOG_READ': 'IOMOD Analog Read',
@@ -48,6 +49,7 @@ STEP_TYPE_COLORS = {
     'BEEP': '#fd7e14',
     'READ_RAIL_VOLTAGE': '#198754',
     'READ_RAIL_CURRENT': '#20c997',
+    'READ_SENSED_VOLTAGE': '#146c43',
     'CONTROL_POWER_RAIL': '#dc3545',
     'PYTHON': '#6f42c1',
     'IOMOD_DIGITAL_READ': '#0dcaf0',
@@ -64,6 +66,16 @@ def _truncate(text, max_len):
     if len(text) > max_len:
         return text[:max_len - 3] + '...'
     return text
+
+
+def _ohms_summary(ohms):
+    """Port of Register's TestStep._ohms_summary() (register#173): 20000 -> "20k"."""
+    if ohms is None:
+        return '?'
+    for divisor, suffix in ((1_000_000, 'M'), (1_000, 'k')):
+        if ohms >= divisor:
+            return f'{ohms / divisor:g}{suffix}'
+    return f'{ohms:g}'
 
 
 def _range_summary(lo, hi):
@@ -107,6 +119,12 @@ def _config_summary(step_type, config):
         return f"{c.get('rail', '?')}: {c.get('min_v', '?')}–{c.get('max_v', '?')} V"
     if step_type == 'READ_RAIL_CURRENT':
         return f"{c.get('rail', '?')}: {c.get('min_ma', '?')}–{c.get('max_ma', '?')} mA"
+    if step_type == 'READ_SENSED_VOLTAGE':
+        return (
+            f"IOMOD {c.get('iomod', '?')} Pin {c.get('pin', '?')} via "
+            f"{_ohms_summary(c.get('r_upper_ohms'))}/{_ohms_summary(c.get('r_lower_ohms'))}: "
+            f"{c.get('min_v', '?')}–{c.get('max_v', '?')} V"
+        )
     if step_type == 'CONTROL_POWER_RAIL':
         return f"{c.get('rail', '?')}: {c.get('action', '?')}"
     if step_type == 'PYTHON':

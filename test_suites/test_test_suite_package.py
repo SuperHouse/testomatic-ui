@@ -109,6 +109,14 @@ class StepDisplayConfigSummaryTest(SimpleTestCase):
         step = self._step('PYTHON', {'python_code': 'a = 1\nb = 2\nc = 3'})
         self.assertEqual(step.get_config_summary(), 'a = 1 (+2 more lines)')
 
+    def test_read_sensed_voltage(self):
+        step = self._step('READ_SENSED_VOLTAGE', {
+            'iomod': 'B', 'pin': '3', 'r_upper_ohms': 20000, 'r_lower_ohms': 4700, 'min_v': 4.75, 'max_v': 5.25,
+        })
+        self.assertEqual(step.get_step_type_display(), 'Read Sensed Voltage')
+        self.assertEqual(step.get_color(), '#146c43')
+        self.assertEqual(step.get_config_summary(), 'IOMOD B Pin 3 via 20k/4.7k: 4.75–5.25 V')
+
     def test_iomod_analog_read_with_both_bounds(self):
         step = self._step('IOMOD_ANALOG_READ', {'iomod': 'A', 'pin': '3', 'expect_min': 10, 'expect_max': 20})
         self.assertEqual(step.get_config_summary(), 'IOMOD A Pin 3: expect 10–20')
