@@ -50,6 +50,19 @@ class RegisterAuthBackendTest(TestCase):
         self.assertFalse(user.check_password('old-password'))
 
     @patch('core.auth_backends.verify_operator')
+    def test_second_login_keeps_other_logins(self, mock_verify):
+        """The same password again must not change the password hash: Django's session auth
+        hash comes from it, so a new hash would log out the operator's other browsers."""
+        mock_verify.return_value = PROFILE
+        first = self.backend.authenticate(None, username='op@example.com', password='hunter2')
+        hash_before, session_hash_before = first.password, first.get_session_auth_hash()
+
+        second = self.backend.authenticate(None, username='op@example.com', password='hunter2')
+
+        self.assertEqual(second.password, hash_before)
+        self.assertEqual(second.get_session_auth_hash(), session_hash_before)
+
+    @patch('core.auth_backends.verify_operator')
     def test_register_explicit_rejection_returns_none(self, mock_verify):
         mock_verify.side_effect = RegisterAPIError('Invalid email or password', status_code=401)
 
@@ -137,3 +150,15 @@ class LoginViewTest(TestCase):
         response = self.client.get(reverse('home'))
 
         self.assertContains(response, 'Op Erator')
+
+    @patch('core.auth_backends.verify_operator')
+    def test_login_in_second_browser_keeps_first_logged_in(self, mock_verify):
+        mock_verify.return_value = PROFILE
+        credentials = {'username': 'op@example.com', 'password': 'hunter2'}
+        second_browser = self.client_class()
+        self.client.post(reverse('login'), credentials)
+        second_browser.post(reverse('login'), credentials)
+
+        response = self.client.get(reverse('home'))
+
+        self.assertTrue(response.wsgi_request.user.is_authenticated)

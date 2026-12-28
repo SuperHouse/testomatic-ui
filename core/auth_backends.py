@@ -43,7 +43,12 @@ class RegisterAuthBackend(ModelBackend):
         # partial-topnav.html picks this up with no template change needed.
         user.first_name = profile_data.get('full_name') or ''
         user.is_staff = True  # verify_operator() already refused a non-staff user
-        user.set_password(password)
+        # Only when the password has changed: set_password() makes a new hash (a new salt) even
+        # for the same password, and Django's session auth hash comes from the password hash, so
+        # every other login of this operator (another browser) was logged out at its next request
+        # (found on OpenTorch 2026-12-28; fixed the same way in register-satellite 0.1.1).
+        if not user.check_password(password):
+            user.set_password(password)
         user.save()
 
         OperatorProfile.objects.update_or_create(
