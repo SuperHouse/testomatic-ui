@@ -192,7 +192,8 @@ def _run_test_suite(test_suite):
     Passes this device's own DeviceSettings (core.models) firmware-upload tool paths through to
     TestRunner, so an UPLOAD_FIRMWARE_* step's executor (testomatic-runner's steps/firmware.py)
     uses this device's configured tool locations instead of assuming each is on $PATH. Also
-    passes the fitted Test Module's IOMOD VDD values (testomatic-ui#22) as iomod_vdd.
+    passes the fitted Test Module's IOMOD VDD values (testomatic-ui#22) as iomod_vdd, and its
+    expected IOMOD types as iomod_types.
     """
     try:
         from testomatic.runner import TestRunner, format_report
@@ -207,6 +208,8 @@ def _run_test_suite(test_suite):
     # run never needs Register. None (no module selected, or none set): every driver default.
     fitted_test_module = device_settings.fitted_test_module
     iomod_vdd = dict(fitted_test_module.iomod_vdd) if fitted_test_module and fitted_test_module.iomod_vdd else None
+    # The runner warns when a fitted IOMOD is not the type that the Test Module needs.
+    iomod_types = dict(fitted_test_module.iomod_types) if fitted_test_module and fitted_test_module.iomod_types else None
 
     try:
         suite = load_suite(test_suite.package_file.path)
@@ -220,6 +223,7 @@ def _run_test_suite(test_suite):
             openocd_path=device_settings.openocd_path or None,
             stm32cubeprogrammer_path=device_settings.stm32cubeprogrammer_path or None,
             iomod_vdd=iomod_vdd,
+            iomod_types=iomod_types,
         ).run(suite)
     except Exception as exc:  # a parse/hardware-init failure must not crash the whole page
         return RunResult(None, None, f'Test run failed: {exc}')
@@ -240,6 +244,7 @@ def _test_module_record(test_module):
         'module_type_name': test_module.module_type_name,
         'module_type_version': test_module.module_type_version,
         'iomod_vdd': test_module.iomod_vdd,
+        'iomod_types': test_module.iomod_types,
     }
 
 
@@ -261,6 +266,8 @@ def _save_test_run(test_suite, serial_number, user, run_result, started_dt):
             'manual_checks': [dataclasses.asdict(check) for check in run_result.manual_checks],
             # testomatic-ui#22: what the IOMODs were set to, and which Test Module that came from.
             'iomod_vdd': report.iomod_vdd,
+            # The chip found at each position with an expected type (null: none found).
+            'iomod_types': report.iomod_types,
             'warnings': report.warnings,
             'test_module': _test_module_record(run_result.test_module),
         },

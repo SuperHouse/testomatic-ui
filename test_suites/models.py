@@ -41,14 +41,23 @@ class TestModule(models.Model):
     selected module again when the operator selects it.
 
     iomod_vdd maps an IOMOD position to its VDD in volts, e.g. {"B": 5.0}. A position that is
-    not there has no value in Register, and the driver uses its safe default (3.3V)."""
+    not there has no value in Register, and the driver uses its safe default (3.3V).
+
+    iomod_types maps an IOMOD position to the type of IOMOD that it needs, e.g.
+    {"B": "AD5593R"}. The operator sees it, and TestRunner compares it with the fitted IOMODs at
+    the start of a run and warns about a difference."""
     __test__ = False  # not a test class, despite the Test* name
+
+    # Labels for Register's TestModuleTypeIOMOD.IOMOD_TYPE_CHOICES where the value is not the
+    # label. An unknown type shows as its value.
+    IOMOD_TYPE_LABELS = {'SERIAL_WOMBAT_8B': 'Serial Wombat 8B'}
 
     register_id = models.PositiveIntegerField(unique=True)
     notes = models.TextField(blank=True)
     module_type_name = models.CharField(max_length=255)
     module_type_version = models.CharField(max_length=100, blank=True)
     iomod_vdd = models.JSONField(default=dict, blank=True)
+    iomod_types = models.JSONField(default=dict, blank=True)
     synced_dt = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -65,6 +74,11 @@ class TestModule(models.Model):
     def iomod_vdd_display(self):
         """The set positions as text, e.g. "B: 5 V, F: 3.3 V". Empty when none are set."""
         return ', '.join(f'{position}: {vdd:g} V' for position, vdd in sorted(self.iomod_vdd.items()))
+
+    def iomod_types_display(self):
+        """The slots with a type as text, e.g. "B: AD5593R, C: MCP23008". Empty when none are set."""
+        return ', '.join(f'{position}: {self.IOMOD_TYPE_LABELS.get(iomod_type, iomod_type)}'
+                         for position, iomod_type in sorted(self.iomod_types.items()))
 
 
 def test_suite_package_upload_path(instance, filename):

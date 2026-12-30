@@ -45,6 +45,7 @@
                 Test Module: <strong>{{ fitted }}</strong>.
                 IOMOD VDD:
                 {% if fitted.iomod_vdd %}{{ fitted.iomod_vdd_display }}, other positions 3.3 V.{% else %}3.3 V on every position.{% endif %}
+                {% if fitted.iomod_types %}IOMOD types: {{ fitted.iomod_types_display }}.{% endif %}
                 <a href="{% url 'device_settings_edit' %}#fitted-test-module">Change</a>
             </p>
         {% else %}

@@ -85,6 +85,8 @@ def _test_module_fields(data):
         'module_type_name': module_type['name'],
         'module_type_version': module_type.get('version') or '',
         'iomod_vdd': {iomod['position']: iomod['vdd'] for iomod in module_type.get('iomods', [])},
+        # Not in the reply of an older Register version.
+        'iomod_types': {iomod['position']: iomod['type'] for iomod in module_type.get('iomod_types', [])},
     }
 
 

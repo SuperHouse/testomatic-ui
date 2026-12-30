@@ -29,6 +29,9 @@
                                 none set in Register, so every IOMOD uses 3.3 V.
                             {% endif %}
                         </p>
+                        {% if fitted_test_module.iomod_types %}
+                            <p>IOMOD types: {{ fitted_test_module.iomod_types_display }}.</p>
+                        {% endif %}
                     {% endif %}
 
                     <form method="post" action="{% url 'fitted_test_module_save' %}" class="d-flex gap-2 mb-3">

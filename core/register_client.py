@@ -126,8 +126,10 @@ def fetch_design_asset(asset_id):
 
 def list_test_modules():
     """Returns every physical Test Module in Register (testomatic-ui#22), as a list of dicts
-    (id, notes, module_type{id, name, version, iomods[{position, vdd}]}). Accepts a staff key or
-    a Tester key on Register's side. `iomods` lists only the positions that have a VDD set."""
+    (id, notes, module_type{id, name, version, iomods[{position, vdd}],
+    iomod_types[{position, type}]}). Accepts a staff key or a Tester key on Register's side.
+    `iomods` lists only the positions that have a VDD set, and `iomod_types` only those that have
+    a type set."""
     return _get('test-modules/').json()
 
 

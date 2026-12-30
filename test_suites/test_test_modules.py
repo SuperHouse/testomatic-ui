@@ -22,11 +22,12 @@ from .sync import refresh_test_module, sync_test_modules, sync_test_suites
 from .tests import MediaIsolatedTestCase, package_zip_bytes
 
 
-def module_data(module_id=3, name='AQS fixture', version='2', notes='', iomods=None):
+def module_data(module_id=3, name='AQS fixture', version='2', notes='', iomods=None, iomod_types=None):
     return {
         'id': module_id,
         'notes': notes,
-        'module_type': {'id': 2, 'name': name, 'version': version, 'iomods': iomods or []},
+        'module_type': {'id': 2, 'name': name, 'version': version, 'iomods': iomods or [],
+                        'iomod_types': iomod_types or []},
     }
 
 
@@ -51,7 +52,37 @@ class TestModuleModelTest(TestCase):
         self.assertEqual(TestModule(register_id=3, module_type_name='X').iomod_vdd_display(), '')
 
 
+    def test_types_display(self):
+        module = TestModule(register_id=3, module_type_name='X',
+                            iomod_types={'C': 'SERIAL_WOMBAT_8B', 'B': 'AD5593R', 'D': 'NEW'})
+
+        self.assertEqual(module.iomod_types_display(), 'B: AD5593R, C: Serial Wombat 8B, D: NEW')
+
+
 class SyncTestModulesTest(TestCase):
+    @patch('test_suites.sync.list_test_modules')
+    def test_sync_stores_the_iomod_types_apart_from_the_vdd(self, mock_list):
+        mock_list.return_value = [module_data(
+            iomods=[{'position': 'B', 'vdd': 5.0}],
+            iomod_types=[{'position': 'B', 'type': 'AD5593R'}, {'position': 'C', 'type': 'MCP23008'}],
+        )]
+
+        sync_test_modules()
+
+        module = TestModule.objects.get()
+        self.assertEqual(module.iomod_vdd, {'B': 5.0})
+        self.assertEqual(module.iomod_types, {'B': 'AD5593R', 'C': 'MCP23008'})
+
+    @patch('test_suites.sync.list_test_modules')
+    def test_sync_works_with_a_register_that_sends_no_types(self, mock_list):
+        data = module_data()
+        del data['module_type']['iomod_types']
+        mock_list.return_value = [data]
+
+        sync_test_modules()
+
+        self.assertEqual(TestModule.objects.get().iomod_types, {})
+
     @patch('test_suites.sync.list_test_modules')
     def test_sync_creates_and_updates_modules(self, mock_list):
         mock_list.return_value = [module_data(iomods=[{'position': 'B', 'vdd': 5.0}])]
@@ -115,6 +146,13 @@ class FittedTestModuleSettingsTest(TestCase):
         self.assertContains(response, '#3 AQS fixture')
         self.assertContains(response, '#4 Bare fixture')
         self.assertContains(response, '2 Test Modules stored')
+
+    def test_settings_page_shows_the_iomod_types(self):
+        self.module.iomod_types = {'B': 'AD5593R'}
+        self.module.save()
+        DeviceSettings.objects.update_or_create(pk=1, defaults={'fitted_test_module': self.module})
+
+        self.assertContains(self.client.get(reverse('device_settings_edit')), 'IOMOD types: B: AD5593R.')
 
     @patch('core.views.refresh_test_module')
     def test_select_and_change_the_fitted_module(self, mock_refresh):
@@ -188,7 +226,8 @@ class FittedTestModuleRunTest(MediaIsolatedTestCase):
         )
         self.test_suite.package_file.save('6.zip', ContentFile(package_zip_bytes()), save=True)
         self.module = TestModule.objects.create(
-            register_id=3, module_type_name='AQS fixture', module_type_version='2', iomod_vdd={'B': 5.0, 'F': 3.3}
+            register_id=3, module_type_name='AQS fixture', module_type_version='2', iomod_vdd={'B': 5.0, 'F': 3.3},
+            iomod_types={'B': 'AD5593R'},
         )
 
     def _run(self):
@@ -208,6 +247,34 @@ class FittedTestModuleRunTest(MediaIsolatedTestCase):
         self.assertIsNone(run_result.error)
         self.assertEqual(iomod_vdd, {'B': 5.0, 'F': 3.3})
         self.assertEqual(run_result.test_module, self.module)
+
+    def test_run_gives_the_expected_iomod_types_to_the_runner(self):
+        DeviceSettings.objects.update_or_create(pk=1, defaults={'fitted_test_module': self.module})
+
+        with patch.dict(sys.modules, {'testomatic_io': fake_testomatic_io()}), \
+                patch('testomatic.runner.TestRunner', autospec=True) as mock_runner:
+            mock_runner.return_value.run.return_value = RunReport()
+            views._run_test_suite(self.test_suite)
+
+        self.assertEqual(mock_runner.call_args.kwargs['iomod_types'], {'B': 'AD5593R'})
+
+    def test_run_shows_and_records_a_wrong_iomod_type(self):
+        """The real TestRunner, with a chassis that finds an MCP23008 in slot B."""
+        DeviceSettings.objects.update_or_create(pk=1, defaults={'fitted_test_module': self.module})
+        hardware = fake_testomatic_io()
+        chassis = MagicMock()
+        chassis.iomod.detect_type.return_value = 'MCP23008'
+        hardware.Chassis = lambda: chassis
+
+        with patch.dict(sys.modules, {'testomatic_io': hardware}):
+            run_result = views._run_test_suite(self.test_suite)
+        test_run = views._save_test_run(self.test_suite, '12345', self.user, run_result, timezone.now())
+
+        warning = 'IOMOD B: AD5593R expected, but MCP23008 is fitted'
+        self.assertIn(f'WARNING: {warning}', run_result.output)
+        report = TestRun.objects.get(pk=test_run.pk).report
+        self.assertIn(warning, report['warnings'])
+        self.assertEqual(report['iomod_types'], {'B': 'MCP23008'})
 
     def test_run_gives_no_values_when_no_module_is_selected(self):
         run_result, iomod_vdd = self._run()
@@ -241,6 +308,7 @@ class FittedTestModuleRunTest(MediaIsolatedTestCase):
 
         self.assertContains(response, '#3 AQS fixture v2')
         self.assertContains(response, 'B: 5 V, F: 3.3 V, other positions 3.3 V')
+        self.assertContains(response, 'IOMOD types: B: AD5593R.')
 
     def test_run_page_warns_when_no_module_is_selected(self):
         response = self.client.get(reverse('test_suites:detail', args=[self.test_suite.pk]))
@@ -260,4 +328,5 @@ class FittedTestModuleRunTest(MediaIsolatedTestCase):
         self.assertEqual(report['warnings'], ['IOMOD F: no module'])
         self.assertEqual(report['test_module']['register_id'], 3)
         self.assertEqual(report['test_module']['iomod_vdd'], {'B': 5.0, 'F': 3.3})
+        self.assertEqual(report['test_module']['iomod_types'], {'B': 'AD5593R'})
 
