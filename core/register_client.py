@@ -12,12 +12,20 @@ REQUEST_TIMEOUT_SECONDS = 10
 
 class RegisterAPIError(Exception):
     """Raised for any failure talking to Register: unconfigured settings, a network error, or a
-    non-2xx response. status_code is None for the first two cases."""
+    non-2xx response. status_code is None for the first two cases. device_key_refused is True when
+    Register refused this device's own API key, as opposed to an operator's credentials."""
 
-    def __init__(self, message, status_code=None):
+    def __init__(self, message, status_code=None, device_key_refused=False):
         super().__init__(message)
         self.message = message
         self.status_code = status_code
+        self.device_key_refused = device_key_refused
+
+    @property
+    def register_unavailable(self):
+        """True when Register did not check anything: it could not be reached, or it had an error
+        of its own (5xx). Only then may a login use the locally cached password."""
+        return self.status_code is None or self.status_code >= 500
 
 
 def _require_config():
@@ -28,11 +36,20 @@ def _require_config():
 def _handle_response(response):
     if response.status_code != 200:
         message = response.text
+        has_message = False
         try:
-            message = response.json().get('message', message)
+            data = response.json()
         except ValueError:
-            pass
-        raise RegisterAPIError(message, status_code=response.status_code)
+            data = None
+        if isinstance(data, dict) and 'message' in data:
+            message = data['message']
+            has_message = True
+        # A 401 from an endpoint itself (auth/verify/: wrong email or password) has a 'message'.
+        # Without one, it is from the API key check that comes before the endpoint.
+        device_key_refused = response.status_code == 401 and not has_message
+        if device_key_refused:
+            message = "Register refused this tester's API key"
+        raise RegisterAPIError(message, status_code=response.status_code, device_key_refused=device_key_refused)
 
     return response
 

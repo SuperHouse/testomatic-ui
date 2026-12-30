@@ -271,6 +271,20 @@ class RegisterClientTest(TestCase):
 
         self.assertEqual(ctx.exception.status_code, 401)
 
+        self.assertFalse(ctx.exception.device_key_refused)
+
+    @patch('core.register_client.requests.post')
+    def test_verify_operator_device_key_refused(self, mock_post):
+        """The body that Register's API key check returns, before it looks at the operator."""
+        mock_post.return_value = self._mock_response(401, json_data={'detail': 'Unauthorized'})
+
+        with self.assertRaises(RegisterAPIError) as ctx:
+            verify_operator('op@example.com', 'hunter2')
+
+        self.assertEqual(ctx.exception.status_code, 401)
+        self.assertTrue(ctx.exception.device_key_refused)
+        self.assertEqual(ctx.exception.message, "Register refused this tester's API key")
+
     @patch('core.register_client.requests.post')
     def test_verify_operator_non_staff_raises_403(self, mock_post):
         mock_post.return_value = self._mock_response(403, json_data={'message': 'User is not a staff member'})

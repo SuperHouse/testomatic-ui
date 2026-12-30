@@ -5,7 +5,8 @@ the device keeps working if Register becomes unreachable - Testomatic testers ar
 somewhere with intermittent connectivity. Register is authoritative whenever it's reachable: an
 explicit rejection (wrong password, or not staff) is never overridden by a locally cached
 credential. Only a genuine failure to reach Register at all - not a rejection - falls back to
-the local check (RegisterAPIError.status_code is None for that case; see register_client)."""
+the local check. An error in Register itself (5xx) counts as unreachable too, since Register did not
+check the operator (RegisterAPIError.register_unavailable; see register_client)."""
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
 
@@ -13,6 +14,19 @@ from .models import OperatorProfile
 from .register_client import RegisterAPIError, verify_operator
 
 User = get_user_model()
+
+KEY_REFUSED_MESSAGE = (
+    "Register refused this tester's API key, so your login could not be checked. Your email and password "
+    "may be correct. Ask an administrator to check the tester's API key and that Register allows its IP address."
+)
+REGISTER_ERROR_MESSAGE = (
+    'Register had an error (HTTP {status_code}), so it could not check your login. Until this is fixed, you can '
+    'log in only if you have logged in on this tester before, with the password that you used then.'
+)
+UNREACHABLE_MESSAGE = (
+    'This tester could not reach Register. Until it can, you can log in only if you have logged in on this '
+    'tester before, with the password that you used then.'
+)
 
 
 class RegisterAuthBackend(ModelBackend):
@@ -27,11 +41,26 @@ class RegisterAuthBackend(ModelBackend):
         try:
             profile_data = verify_operator(username, password)
         except RegisterAPIError as exc:
-            if exc.status_code is None:
+            self._set_login_error(request, exc)
+            if exc.register_unavailable:
                 return self._authenticate_locally(username, password)
-            return None  # Register explicitly rejected these credentials - no local fallback.
+            return None  # Register did not accept the login - no local fallback.
 
         return self._sync_local_user(username, profile_data, password)
+
+    @staticmethod
+    def _set_login_error(request, exc):
+        """Sets request.register_login_error, which the login page shows in place of "didn't
+        match" when the failure is not the operator's fault. The page shows it only if the login
+        fails, so it does no harm when a local account is then accepted."""
+        if request is None:
+            return
+        if exc.device_key_refused:
+            request.register_login_error = KEY_REFUSED_MESSAGE
+        elif exc.status_code is None:
+            request.register_login_error = UNREACHABLE_MESSAGE
+        elif exc.status_code not in (401, 403):
+            request.register_login_error = REGISTER_ERROR_MESSAGE.format(status_code=exc.status_code)
 
     def _sync_local_user(self, email, profile_data, password):
         """Creates or updates the local account to match Register - including refreshing the
@@ -69,3 +98,13 @@ class RegisterAuthBackend(ModelBackend):
         if user.check_password(password) and self.user_can_authenticate(user):
             return user
         return None
+
+
+class LocalAccountBackend(ModelBackend):
+    """Django's own password login, but only for accounts that did not come from Register (made
+    with createsuperuser). Django tries the next backend when one returns None, and a Register
+    operator has a cached password hash here. With the plain ModelBackend, that hash let an
+    operator log in after RegisterAuthBackend had just rejected them."""
+
+    def user_can_authenticate(self, user):
+        return super().user_can_authenticate(user) and not OperatorProfile.objects.filter(user=user).exists()

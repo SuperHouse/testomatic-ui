@@ -162,3 +162,78 @@ class LoginViewTest(TestCase):
         response = self.client.get(reverse('home'))
 
         self.assertTrue(response.wsgi_request.user.is_authenticated)
+
+    def _failed_login(self, mock_verify, error):
+        mock_verify.side_effect = error
+        response = self.client.post(reverse('login'), {'username': 'op@example.com', 'password': 'hunter2'})
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.wsgi_request.user.is_authenticated)
+        return response
+
+    @patch('core.auth_backends.verify_operator')
+    def test_wrong_password_message(self, mock_verify):
+        for error in (RegisterAPIError('Invalid email or password', status_code=401),
+                      RegisterAPIError('User is not a staff member', status_code=403)):
+            response = self._failed_login(mock_verify, error)
+            self.assertContains(response, "Your email and password didn't match")
+
+    @patch('core.auth_backends.verify_operator')
+    def test_device_key_refused_message(self, mock_verify):
+        response = self._failed_login(
+            mock_verify, RegisterAPIError('refused', status_code=401, device_key_refused=True))
+        self.assertContains(response, 'refused this tester&#x27;s API key')
+        self.assertNotContains(response, "didn't match")
+
+    @patch('core.auth_backends.verify_operator')
+    def test_register_error_message(self, mock_verify):
+        response = self._failed_login(mock_verify, RegisterAPIError('<h1>Server Error</h1>', status_code=500))
+        self.assertContains(response, 'Register had an error (HTTP 500)')
+        self.assertNotContains(response, "didn't match")
+
+    @patch('core.auth_backends.verify_operator')
+    def test_unreachable_message(self, mock_verify):
+        response = self._failed_login(mock_verify, RegisterAPIError('Could not reach Register: timed out'))
+        self.assertContains(response, 'could not reach Register')
+        self.assertNotContains(response, "didn't match")
+
+    @patch('core.auth_backends.verify_operator')
+    def test_cached_password_is_refused_after_register_says_no(self, mock_verify):
+        """Through the login page, so with every backend in AUTHENTICATION_BACKENDS: a backend
+        after RegisterAuthBackend must not accept the cached password."""
+        for error in (RegisterAPIError('Invalid email or password', status_code=401),
+                      RegisterAPIError('User is not a staff member', status_code=403),
+                      RegisterAPIError('refused', status_code=401, device_key_refused=True),
+                      RegisterAPIError('not found', status_code=404)):
+            mock_verify.side_effect = None
+            mock_verify.return_value = PROFILE
+            self.client.post(reverse('login'), {'username': 'op@example.com', 'password': 'hunter2'})
+            self.client.logout()
+            self._failed_login(mock_verify, error)
+
+    @patch('core.auth_backends.verify_operator')
+    def test_cached_password_works_when_register_is_unavailable(self, mock_verify):
+        """Unreachable, or an error of its own (5xx): Register has not rejected the operator."""
+        mock_verify.return_value = PROFILE
+        credentials = {'username': 'op@example.com', 'password': 'hunter2'}
+        self.client.post(reverse('login'), credentials)
+        self.client.logout()
+
+        for error in (RegisterAPIError('Could not reach Register: timed out'),
+                      RegisterAPIError('Server Error', status_code=500),
+                      RegisterAPIError('Bad Gateway', status_code=502)):
+            mock_verify.side_effect = error
+            wrong = self.client.post(reverse('login'), {**credentials, 'password': 'wrong'})
+            self.assertFalse(wrong.wsgi_request.user.is_authenticated)
+            self.assertRedirects(self.client.post(reverse('login'), credentials), reverse('home'))
+            self.client.logout()
+
+    @patch('core.auth_backends.verify_operator')
+    def test_local_account_works_whatever_register_says(self, mock_verify):
+        User.objects.create_superuser('localadmin', password='local-password')
+        for error in (RegisterAPIError('Invalid email or password', status_code=401),
+                      RegisterAPIError('refused', status_code=401, device_key_refused=True),
+                      RegisterAPIError('Could not reach Register: timed out')):
+            mock_verify.side_effect = error
+            response = self.client.post(reverse('login'), {'username': 'localadmin', 'password': 'local-password'})
+            self.assertRedirects(response, reverse('home'))
+            self.client.logout()

@@ -114,7 +114,9 @@ LOGOUT_REDIRECT_URL = '/'
 # (e.g. a break-glass admin created via createsuperuser) working independently of Register.
 AUTHENTICATION_BACKENDS = [
     'core.auth_backends.RegisterAuthBackend',
-    'django.contrib.auth.backends.ModelBackend',
+    # Not Django's plain ModelBackend: that accepts an operator's cached password after Register
+    # has rejected the login.
+    'core.auth_backends.LocalAccountBackend',
 ]
 
 # Internationalization
